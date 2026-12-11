@@ -125,7 +125,7 @@ var setTokenCmd = &cobra.Command{
 	Example: `
 mesheryctl system token set my-token
 	`,
-	Args: cobra.ExactArgs(1),
+	Args: checkTokenName(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		tokenName := args[0]
 		configPath := utils.GetActiveConfigPath()

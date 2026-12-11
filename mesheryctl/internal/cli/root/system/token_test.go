@@ -83,6 +83,77 @@ tokens:
 	assert.Equal(t, original, string(after), "whitespace-only create must leave the meshconfig unchanged")
 }
 
+func TestTokenSetWhitespaceNameRejected(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	original := `contexts:
+  local:
+    endpoint: http://localhost:9081
+    token: default
+current-context: local
+tokens:
+  - location: auth.json
+    name: default
+`
+	if err := os.WriteFile(configPath, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	originalCfgFile := utils.CfgFile
+	originalDefaultConfigPath := utils.DefaultConfigPath
+	t.Cleanup(func() {
+		utils.CfgFile = originalCfgFile
+		utils.DefaultConfigPath = originalDefaultConfigPath
+		viper.Reset()
+		BreakupFunc()
+	})
+
+	utils.SetupCustomContextEnv(t, configPath)
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr bool
+	}{
+		{name: "empty name", args: []string{"token", "set", ""}, wantErr: true},
+		{name: "single space", args: []string{"token", "set", " "}, wantErr: true},
+		{name: "multiple spaces", args: []string{"token", "set", "   "}, wantErr: true},
+		{name: "whitespace characters", args: []string{"token", "set", " \t\n "}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Restore the original config before each subtest execution.
+			if err := os.WriteFile(configPath, []byte(original), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			b := utils.SetupMeshkitLoggerTesting(t, false)
+			SystemCmd.SetOut(b)
+			SystemCmd.SetArgs(tt.args)
+			err := SystemCmd.Execute()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "token name is required")
+
+			after, readErr := os.ReadFile(configPath)
+			require.NoError(t, readErr)
+			assert.Equal(t, original, string(after), "whitespace-only set must leave the meshconfig unchanged")
+		})
+	}
+
+	t.Run("valid existing token name is set", func(t *testing.T) {
+		if err := os.WriteFile(configPath, []byte(original), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		b := utils.SetupMeshkitLoggerTesting(t, false)
+		SystemCmd.SetOut(b)
+		SystemCmd.SetArgs([]string{"token", "set", "default"})
+		err := SystemCmd.Execute()
+		require.NoError(t, err)
+		assert.Contains(t, b.String(), "Token default set for context local")
+	})
+}
+
 func TestTokenCreateCmd(t *testing.T) {
 	// get current directory
 	_, filename, _, ok := runtime.Caller(0)
